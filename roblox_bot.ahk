@@ -148,26 +148,7 @@ StopAll:
     ToolTip
 return
 
-; ============================================================
-;  Вспомогательная функция — активировать Roblox, выполнить
-;  действие, вернуть фокус обратно
-; ============================================================
-RobloxSend(keys) {
-    global RobloxTitle
-    ; Запоминаем текущее активное окно
-    WinGetTitle, prevTitle, A
-    ; Активируем Roblox
-    if !WinActive(RobloxTitle) {
-        WinActivate, %RobloxTitle%
-        WinWaitActive, %RobloxTitle%,, 1
-    }
-    ; Отправляем клавишу
-    Send %keys%
-    ; Возвращаем фокус если до этого было другое окно
-    if (prevTitle != "" && !InStr(prevTitle, "Roblox")) {
-        WinActivate, %prevTitle%
-    }
-}
+; (RobloxSend не используется — убрана для совместимости с AHK v1)
 
 ; ============================================================
 ;  Квадратный маршрут
@@ -178,10 +159,23 @@ DoSquareRoute:
         return
     }
 
-    if      (SquareStep = 1) { key := "w", dur := RunTime_Forward, label := "Вперёд W" }
-    else if (SquareStep = 2) { key := "d", dur := RunTime_Right,   label := "Вправо D" }
-    else if (SquareStep = 3) { key := "s", dur := RunTime_Back,    label := "Назад  S" }
-    else                     { key := "a", dur := RunTime_Left,    label := "Влево  A" }
+    if (SquareStep = 1) {
+        key := "w"
+        dur := RunTime_Forward
+        label := "Вперёд W"
+    } else if (SquareStep = 2) {
+        key := "d"
+        dur := RunTime_Right
+        label := "Вправо D"
+    } else if (SquareStep = 3) {
+        key := "s"
+        dur := RunTime_Back
+        label := "Назад S"
+    } else {
+        key := "a"
+        dur := RunTime_Left
+        label := "Влево A"
+    }
 
     ToolTip, [BOT] Квадрат | Шаг %SquareStep%/4: %label%`nВремя: %dur% мс  |  F3=стоп
 
@@ -207,9 +201,7 @@ DoCloverSearch:
         return
     }
 
-    ImageSearch, FoundX, FoundY
-        , %SearchX1%, %SearchY1%, %SearchX2%, %SearchY2%
-        , *%ImageVariance% %TemplatePath%
+    ImageSearch, FoundX, FoundY, %SearchX1%, %SearchY1%, %SearchX2%, %SearchY2%, *%ImageVariance% %TemplatePath%
 
     if (ErrorLevel = 0) {
         ToolTip, [BOT] Клевер найден @ %FoundX%`,%FoundY% — иду!
@@ -282,14 +274,15 @@ Gdip_Shutdown(pToken) {
 
 Gdip_BitmapFromScreen(Rect) {
     parts := StrSplit(Rect, "|")
-    x := parts[1], y := parts[2], w := parts[3], h := parts[4]
+    x := parts[1]
+    y := parts[2]
+    w := parts[3]
+    h := parts[4]
     hDC  := DllCall("GetDC",                  "UPtr", 0,   "UPtr")
     hMDC := DllCall("CreateCompatibleDC",     "UPtr", hDC, "UPtr")
     hBM  := DllCall("CreateCompatibleBitmap", "UPtr", hDC, "Int", w, "Int", h, "UPtr")
     DllCall("SelectObject", "UPtr", hMDC, "UPtr", hBM)
-    DllCall("BitBlt"
-        , "UPtr", hMDC, "Int", 0, "Int", 0, "Int", w, "Int", h
-        , "UPtr", hDC,  "Int", x, "Int", y, "UInt", 0x00CC0020)
+    DllCall("BitBlt", "UPtr", hMDC, "Int", 0, "Int", 0, "Int", w, "Int", h, "UPtr", hDC, "Int", x, "Int", y, "UInt", 0x00CC0020)
     DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "UPtr", hBM, "UPtr", 0, "UPtr*", pBitmap)
     DllCall("DeleteObject", "UPtr", hBM)
     DllCall("DeleteDC",     "UPtr", hMDC)
@@ -299,14 +292,8 @@ Gdip_BitmapFromScreen(Rect) {
 
 Gdip_SaveBitmapToFile(pBitmap, sFile) {
     VarSetCapacity(pCodec, 16, 0)
-    DllCall("ole32\CLSIDFromString"
-        , "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}"
-        , "UPtr", &pCodec)
-    DllCall("gdiplus\GdipSaveImageToFile"
-        , "UPtr", pBitmap
-        , "WStr", sFile
-        , "UPtr", &pCodec
-        , "UPtr", 0)
+    DllCall("ole32\CLSIDFromString", "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "UPtr", &pCodec)
+    DllCall("gdiplus\GdipSaveImageToFile", "UPtr", pBitmap, "WStr", sFile, "UPtr", &pCodec, "UPtr", 0)
 }
 
 Gdip_DisposeImage(pBitmap) {
