@@ -255,44 +255,51 @@ return
 
 ; ============================================================
 ;  Gdip — встроенная мини-библиотека для скриншота шаблона
+;  AHK v1 совместимая версия (VarSetCapacity вместо Buffer)
 ;  (нужна только для F4, ImageSearch работает без неё)
 ; ============================================================
 Gdip_Startup() {
-    if !DllCall("GetModuleHandle", "str", "gdiplus", "ptr")
+    if !DllCall("GetModuleHandle", "str", "gdiplus", "Ptr")
         DllCall("LoadLibrary", "str", "gdiplus")
-    si := Buffer(24, 0), NumPut("uint", 1, si)
-    DllCall("gdiplus\GdiplusStartup", "ptr*", &pToken:=0, "ptr", si, "ptr", 0)
+    VarSetCapacity(si, 24, 0)
+    NumPut(1, si, 0, "UInt")
+    DllCall("gdiplus\GdiplusStartup", "UPtr*", pToken, "UPtr", &si, "UPtr", 0)
     return pToken
 }
 
 Gdip_Shutdown(pToken) {
-    DllCall("gdiplus\GdiplusShutdown", "ptr", pToken)
+    DllCall("gdiplus\GdiplusShutdown", "UPtr", pToken)
 }
 
 Gdip_BitmapFromScreen(Rect) {
     parts := StrSplit(Rect, "|")
     x := parts[1], y := parts[2], w := parts[3], h := parts[4]
-    hDC := DllCall("GetDC", "ptr", 0, "ptr")
-    hMDC := DllCall("CreateCompatibleDC", "ptr", hDC, "ptr")
-    hBM := DllCall("CreateCompatibleBitmap", "ptr", hDC, "int", w, "int", h, "ptr")
-    DllCall("SelectObject", "ptr", hMDC, "ptr", hBM)
-    DllCall("BitBlt", "ptr", hMDC, "int", 0, "int", 0, "int", w, "int", h, "ptr", hDC, "int", x, "int", y, "uint", 0x00CC0020)
-    DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "ptr", hBM, "ptr", 0, "ptr*", &pBitmap:=0)
-    DllCall("DeleteObject", "ptr", hBM)
-    DllCall("DeleteDC", "ptr", hMDC)
-    DllCall("ReleaseDC", "ptr", 0, "ptr", hDC)
+    hDC  := DllCall("GetDC",               "UPtr", 0,    "UPtr")
+    hMDC := DllCall("CreateCompatibleDC",  "UPtr", hDC,  "UPtr")
+    hBM  := DllCall("CreateCompatibleBitmap", "UPtr", hDC, "Int", w, "Int", h, "UPtr")
+    DllCall("SelectObject", "UPtr", hMDC, "UPtr", hBM)
+    DllCall("BitBlt", "UPtr", hMDC, "Int", 0, "Int", 0, "Int", w, "Int", h
+                    , "UPtr", hDC,  "Int", x, "Int", y, "UInt", 0x00CC0020)
+    DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "UPtr", hBM, "UPtr", 0, "UPtr*", pBitmap)
+    DllCall("DeleteObject",  "UPtr", hBM)
+    DllCall("DeleteDC",      "UPtr", hMDC)
+    DllCall("ReleaseDC",     "UPtr", 0, "UPtr", hDC)
     return pBitmap
 }
 
-Gdip_SaveBitmapToFile(pBitmap, file) {
-    ext := RegExReplace(file, ".*\.")
-    if (ext = "png")
-        clsid := "{557CF406-1A04-11D3-9A73-0000F81EF32E}"
-    pCodec := Buffer(16)
-    DllCall("ole32\CLSIDFromString", "wstr", clsid, "ptr", pCodec)
-    DllCall("gdiplus\GdipSaveImageToFile", "ptr", pBitmap, "wstr", file, "ptr", pCodec, "ptr", 0)
+Gdip_SaveBitmapToFile(pBitmap, sFile) {
+    ; CLSID для PNG
+    VarSetCapacity(pCodec, 16, 0)
+    DllCall("ole32\CLSIDFromString"
+          , "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}"
+          , "UPtr", &pCodec)
+    DllCall("gdiplus\GdipSaveImageToFile"
+          , "UPtr", pBitmap
+          , "WStr", sFile
+          , "UPtr", &pCodec
+          , "UPtr", 0)
 }
 
 Gdip_DisposeImage(pBitmap) {
-    DllCall("gdiplus\GdipDisposeImage", "ptr", pBitmap)
+    DllCall("gdiplus\GdipDisposeImage", "UPtr", pBitmap)
 }
