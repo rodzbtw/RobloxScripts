@@ -1,5 +1,5 @@
 ; ============================================================
-;  Roblox Bot - Квадратный маршрут + Детект клевера по шаблону
+;  Roblox Bot - Квадрат + Змейка + Детект клевера по шаблону
 ;  AutoHotkey v1.x
 ; ============================================================
 ;
@@ -8,12 +8,15 @@
 ;    F2  - Режим поиска клевера (вкл/выкл)
 ;    F3  - Остановить всё
 ;    F4  - Сохранить шаблон клевера (навести курсор на клевер в игре!)
+;    F5  - Маршрут ЗМЕЙКА (вкл/выкл) — покрывает всю площадь рядами
 ;
-;  КАК РАБОТАЕТ ФОНОВЫЙ РЕЖИМ:
-;    Roblox (Byfron античит) блокирует ControlSend.
-;    Скрипт мгновенно активирует окно Roblox → жмёт клавишу →
-;    и сразу возвращает фокус на то окно где вы были.
-;    Переключение занимает ~50мс, практически незаметно.
+;  ЗМЕЙКА — как работает:
+;    Персонаж проходит площадь рядами как газонокосилка:
+;    → → → → (вперёд RunTime_Snake_Row мс)
+;    ↓        (вправо RunTime_Snake_Step мс — смещение на ряд)
+;    ← ← ← ← (назад RunTime_Snake_Row мс)
+;    ↓        (вправо RunTime_Snake_Step мс)
+;    → → → → ...и т.д. Snake_Rows раз, потом возврат и повтор
 ;
 ; ============================================================
 
@@ -31,13 +34,28 @@ SendMode Input
 ; Название окна Roblox (часть заголовка, регистр не важен)
 RobloxTitle := "Roblox"
 
-; --- Квадратный маршрут ---
+; --- Квадратный маршрут (F1) ---
 ; Миллисекунды бега в каждую сторону. 1000 мс = 1 секунда.
 ; Уменьшите чтобы сузить квадрат, увеличьте чтобы расширить.
 RunTime_Forward  := 2000   ; вперёд  (W)
 RunTime_Right    := 2000   ; вправо  (D)
 RunTime_Back     := 2000   ; назад   (S)
 RunTime_Left     := 2000   ; влево   (A)
+
+; --- Маршрут змейка (F5) ---
+; Змейка покрывает всю площадь рядами — не пропускает центр.
+;
+; Snake_Row   — длина одного ряда (мс). Чем больше, тем длиннее ряд.
+; Snake_Step  — ширина шага между рядами (мс). Чем больше, тем реже ряды.
+; Snake_Rows  — сколько рядов пройти перед возвратом в начало.
+;
+; Пример для площадки 20x20 единиц:
+;   Snake_Row  = 3000  (3 сек вперёд/назад)
+;   Snake_Step = 800   (0.8 сек вправо между рядами)
+;   Snake_Rows = 5     (5 рядов = покрытие ~4 сек вправо)
+Snake_Row   := 3000   ; длина ряда вперёд/назад (мс)
+Snake_Step  := 800    ; смещение между рядами вправо (мс)
+Snake_Rows  := 5      ; количество рядов до возврата
 
 ; --- Детектор клевера ---
 TemplatePath     := A_ScriptDir "\clover_template.png"
@@ -66,7 +84,10 @@ PickupKey := "e"
 ; ============================================================
 SquareMode := false
 CloverMode := false
+SnakeMode  := false
 SquareStep := 1
+SnakeRow   := 1      ; текущий ряд змейки
+SnakeDir   := 1      ; 1 = вперёд (W), -1 = назад (S)
 
 ; ============================================================
 ;  F1 — Квадратный маршрут вкл/выкл
@@ -111,6 +132,25 @@ F3::
 return
 
 ; ============================================================
+;  F5 — Маршрут змейка вкл/выкл
+; ============================================================
+F5::
+    SquareMode := false
+    CloverMode := false
+    SetTimer, DoSquareRoute,  Off
+    SetTimer, DoCloverSearch, Off
+    SnakeMode := !SnakeMode
+    if (SnakeMode) {
+        SnakeRow := 1
+        SnakeDir := 1
+        ToolTip, [BOT] Змейка ЗАПУЩЕНА  F3=стоп
+        SetTimer, DoSnakeRoute, -50
+    } else {
+        Gosub, StopAll
+    }
+return
+
+; ============================================================
 ;  F4 — Сохранить шаблон клевера (курсор должен быть на клевере)
 ; ============================================================
 F4::
@@ -136,11 +176,12 @@ return
 StopAll:
     SquareMode := false
     CloverMode := false
+    SnakeMode  := false
     SetTimer, DoSquareRoute,  Off
     SetTimer, DoCloverSearch, Off
+    SetTimer, DoSnakeRoute,   Off
     ; Активируем Roblox и отпускаем клавиши — на случай если зажата
     if WinExist(RobloxTitle) {
-        PrevWin := WinExist("A")
         WinActivate, %RobloxTitle%
         WinWaitActive, %RobloxTitle%,, 1
         Send {w up}{a up}{s up}{d up}
@@ -148,7 +189,71 @@ StopAll:
     ToolTip
 return
 
-; (RobloxSend не используется — убрана для совместимости с AHK v1)
+; ============================================================
+;  Маршрут змейка — покрывает всю площадь рядами
+;
+;  Схема (Snake_Rows = 4):
+;
+;  Старт
+;  │ ряд 1: W (вперёд Snake_Row мс)
+;  │ шаг:   D (вправо Snake_Step мс)
+;  │ ряд 2: S (назад  Snake_Row мс)
+;  │ шаг:   D (вправо Snake_Step мс)
+;  │ ряд 3: W (вперёд Snake_Row мс)
+;  │ шаг:   D (вправо Snake_Step мс)
+;  │ ряд 4: S (назад  Snake_Row мс)
+;  └→ возврат влево (A, Snake_Rows * Snake_Step мс) → повтор
+;
+; ============================================================
+DoSnakeRoute:
+    if (!SnakeMode) {
+        SetTimer, DoSnakeRoute, Off
+        return
+    }
+
+    WinActivate, %RobloxTitle%
+    WinWaitActive, %RobloxTitle%,, 2
+
+    ; Идём вперёд или назад в зависимости от текущего направления
+    if (SnakeDir = 1) {
+        rowKey := "w"
+        dirLabel := "вперёд W"
+    } else {
+        rowKey := "s"
+        dirLabel := "назад S"
+    }
+
+    ToolTip, [Змейка] Ряд %SnakeRow%/%Snake_Rows% (%dirLabel%)`nF3=стоп
+
+    Send {%rowKey% down}
+    Sleep %Snake_Row%
+    Send {%rowKey% up}
+
+    if (!SnakeMode)
+        return
+
+    ; Если это не последний ряд — шаг вправо на следующий ряд
+    if (SnakeRow < Snake_Rows) {
+        ToolTip, [Змейка] Шаг вправо D...`nF3=стоп
+        Send {d down}
+        Sleep %Snake_Step%
+        Send {d up}
+        SnakeDir := SnakeDir * -1
+        SnakeRow := SnakeRow + 1
+    } else {
+        ; Все ряды пройдены — возвращаемся влево на старт
+        returnTime := Snake_Step * (Snake_Rows - 1)
+        ToolTip, [Змейка] Возврат влево A (%returnTime% мс)`nF3=стоп
+        Send {a down}
+        Sleep %returnTime%
+        Send {a up}
+        SnakeRow := 1
+        SnakeDir := 1
+    }
+
+    if (SnakeMode)
+        SetTimer, DoSnakeRoute, -10
+return
 
 ; ============================================================
 ;  Квадратный маршрут
