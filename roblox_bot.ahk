@@ -1,11 +1,19 @@
 ; ============================================================
-;  Roblox Bot - Квадратный маршрут + Детект зелёного клевера
+;  Roblox Bot - Квадратный маршрут + Детект клевера по шаблону
 ;  AutoHotkey v1.x
 ; ============================================================
 ;
-;  F1  - Запустить режим КВАДРАТНОГО МАРШРУТА
-;  F2  - Запустить режим ПОИСКА КЛЕВЕРА (детект по цвету)
-;  F3  - Остановить всё
+;  КЛАВИШИ:
+;    F1  - Квадратный маршрут (вкл/выкл)
+;    F2  - Режим поиска клевера (вкл/выкл)
+;    F3  - Остановить всё
+;    F4  - Сделать скриншот шаблона клевера (навести курсор на клевер!)
+;
+;  ПЕРЕД ПЕРВЫМ ЗАПУСКОМ F2:
+;    1. Подойдите к клеверу в игре
+;    2. Наведите курсор ТОЧНО на центр клевера
+;    3. Нажмите F4 — будет сохранён шаблон clover_template.png
+;    4. Теперь нажимайте F2 для поиска
 ;
 ; ============================================================
 
@@ -14,46 +22,84 @@
 SetWorkingDir %A_ScriptDir%
 SetBatchLines -1
 
-; --- Настройки квадратного маршрута ---
-RunTime := 2000          ; мс бега в каждую сторону (2 секунды)
+; ============================================================
+;  НАСТРОЙКИ — ИЗМЕНЯЙТЕ ПОД СЕБЯ
+; ============================================================
 
-; --- Настройки детектора клевера ---
-; Цвет зелёного клевера (подберите под вашу игру с помощью Window Spy)
-CloverColor := 0x3CB371  ; Medium Sea Green - измените при необходимости
-ColorVariance := 30       ; Допустимое отклонение цвета (0-255)
-; Область поиска клевера на экране (измените под ваш монитор)
-SearchX1 := 0
-SearchY1 := 0
-SearchX2 := A_ScreenWidth
-SearchY2 := A_ScreenHeight
+; --- Название окна Roblox (часть названия достаточно) ---
+RobloxTitle := "Roblox"
 
-; Переключатели режимов
-SquareMode := false
-CloverMode := false
+; --- Квадратный маршрут ---
+; Время движения в каждую сторону в миллисекундах
+; 1000 мс = 1 секунда
+; Чтобы сузить квадрат — уменьшите значение, расширить — увеличьте
+RunTime_Forward  := 2000   ; вперёд  (W)
+RunTime_Right    := 2000   ; вправо  (D)
+RunTime_Back     := 2000   ; назад   (S)
+RunTime_Left     := 2000   ; влево   (A)
+
+; --- Детектор клевера ---
+TemplatePath     := A_ScriptDir "\clover_template.png"
+TemplateHalfSize := 20     ; половина размера вырезаемого шаблона (пикселей)
+
+; Область поиска клевера — сужаем до нижней половины экрана
+; (клевер на земле, небо и деревья вверху нас не интересуют)
+SearchX1 := Round(A_ScreenWidth  * 0.1)   ; 10% от левого края
+SearchY1 := Round(A_ScreenHeight * 0.4)   ; 40% от верхнего края (ниже горизонта)
+SearchX2 := Round(A_ScreenWidth  * 0.9)   ; 90% от левого края
+SearchY2 := Round(A_ScreenHeight * 0.95)  ; 95% от верхнего края
+
+; Допуск при ImageSearch (0 = точное совпадение, 50 = нечёткий поиск)
+ImageVariance    := 40
+
+; Зона "уже рядом" в пикселях — не двигаться если клевер почти в центре
+DeadZone         := 90
+
+; Время одного шага движения к клеверу (мс)
+MoveTime         := 180
+
+; Кнопка подбора предмета в игре
+PickupKey        := "e"
 
 ; ============================================================
-;  F1 - Квадратный маршрут
+;  ИНИЦИАЛИЗАЦИЯ
+; ============================================================
+
+SquareMode := false
+CloverMode := false
+global SquareStep := 1   ; текущий шаг квадрата
+
+; ============================================================
+;  F1 - Квадратный маршрут (вкл/выкл)
 ; ============================================================
 F1::
     CloverMode := false
+    SetTimer, DoCloverSearch, Off
     SquareMode := !SquareMode
     if (SquareMode) {
-        ToolTip, Квадратный маршрут ЗАПУЩЕН (F3 - стоп)
-        SetTimer, DoSquareRoute, 10
+        SquareStep := 1
+        ToolTip, [F1] Квадратный маршрут ЗАПУЩЕН`n[F3] Стоп
+        SetTimer, DoSquareRoute, -10
     } else {
         Gosub, StopAll
     }
 return
 
 ; ============================================================
-;  F2 - Детектор клевера
+;  F2 - Детектор клевера (вкл/выкл)
 ; ============================================================
 F2::
+    if (!FileExist(TemplatePath)) {
+        MsgBox, 48, Шаблон не найден, Сначала нажмите F4 наведя курсор на клевер!`n`nФайл не найден: %TemplatePath%
+        return
+    }
     SquareMode := false
+    SetTimer, DoSquareRoute, Off
+    Send {w up}{a up}{s up}{d up}
     CloverMode := !CloverMode
     if (CloverMode) {
-        ToolTip, Поиск клевера ЗАПУЩЕН (F3 - стоп)
-        SetTimer, DoCloverSearch, 100
+        ToolTip, [F2] Поиск клевера ЗАПУЩЕН`n[F3] Стоп
+        SetTimer, DoCloverSearch, 200
     } else {
         Gosub, StopAll
     }
@@ -66,18 +112,44 @@ F3::
     Gosub, StopAll
 return
 
+; ============================================================
+;  F4 - Сохранить шаблон клевера (навести курсор на клевер)
+; ============================================================
+F4::
+    MouseGetPos, mx, my
+    x1 := mx - TemplateHalfSize
+    y1 := my - TemplateHalfSize
+    x2 := mx + TemplateHalfSize
+    y2 := my + TemplateHalfSize
+
+    ; Делаем скриншот области вокруг курсора
+    pToken := Gdip_Startup()
+    pBitmap := Gdip_BitmapFromScreen(x1 "|" y1 "|" (TemplateHalfSize*2) "|" (TemplateHalfSize*2))
+    Gdip_SaveBitmapToFile(pBitmap, TemplatePath)
+    Gdip_DisposeImage(pBitmap)
+    Gdip_Shutdown(pToken)
+
+    ToolTip, Шаблон сохранён:`n%TemplatePath%`nРазмер: %TemplateHalfSize%x%TemplateHalfSize% px
+    Sleep, 2000
+    ToolTip
+return
+
+; ============================================================
+;  Стоп — отпустить все клавиши
+; ============================================================
 StopAll:
     SquareMode := false
     CloverMode := false
     SetTimer, DoSquareRoute, Off
     SetTimer, DoCloverSearch, Off
-    ; Отпустить все клавиши движения
-    Send {w up}{a up}{s up}{d up}
+    ; Отправляем в окно Roblox напрямую
+    ControlSend,, {w up}{a up}{s up}{d up}, %RobloxTitle%
     ToolTip
 return
 
 ; ============================================================
-;  Квадратный маршрут (W -> D -> S -> A -> повтор)
+;  Квадратный маршрут — отправка клавиш в окно Roblox
+;  Работает даже когда Roblox свёрнут
 ; ============================================================
 DoSquareRoute:
     if (!SquareMode) {
@@ -85,42 +157,41 @@ DoSquareRoute:
         return
     }
 
-    ; Вперёд (W)
-    Send {w down}
-    Sleep %RunTime%
-    Send {w up}
+    if (SquareStep = 1) {
+        key := "w"
+        dur := RunTime_Forward
+        label := "Вперёд (W)"
+    } else if (SquareStep = 2) {
+        key := "d"
+        dur := RunTime_Right
+        label := "Вправо (D)"
+    } else if (SquareStep = 3) {
+        key := "s"
+        dur := RunTime_Back
+        label := "Назад (S)"
+    } else {
+        key := "a"
+        dur := RunTime_Left
+        label := "Влево (A)"
+    }
 
-    if (!SquareMode)
-        return
+    ToolTip, [Квадрат] Шаг %SquareStep%/4: %label%`n[F3] Стоп
 
-    ; Вправо (D)
-    Send {d down}
-    Sleep %RunTime%
-    Send {d up}
+    ; Отправляем в окно Roblox даже если оно свёрнуто
+    ControlSend,, {%key% down}, %RobloxTitle%
+    Sleep %dur%
+    ControlSend,, {%key% up}, %RobloxTitle%
 
-    if (!SquareMode)
-        return
+    ; Переход к следующему шагу
+    SquareStep := (SquareStep >= 4) ? 1 : SquareStep + 1
 
-    ; Назад (S)
-    Send {s down}
-    Sleep %RunTime%
-    Send {s up}
-
-    if (!SquareMode)
-        return
-
-    ; Влево (A)
-    Send {a down}
-    Sleep %RunTime%
-    Send {a up}
-
-    ; Таймер сам вызовет снова через 10 мс — но мы используем цикл через SetTimer
-    ; Поэтому выключаем таймер и сразу перезапускаем
-    SetTimer, DoSquareRoute, -10
+    if (SquareMode)
+        SetTimer, DoSquareRoute, -10
 return
 
 ; ============================================================
-;  Детектор зелёного клевера
+;  Детектор клевера через ImageSearch (по шаблону PNG)
+;  Работает даже когда Roblox свёрнут
 ; ============================================================
 DoCloverSearch:
     if (!CloverMode) {
@@ -128,63 +199,100 @@ DoCloverSearch:
         return
     }
 
-    ; Ищем пиксель нужного цвета на экране
-    PixelSearch, FoundX, FoundY, %SearchX1%, %SearchY1%, %SearchX2%, %SearchY2%, %CloverColor%, %ColorVariance%, Fast RGB
+    ; ImageSearch с допуском по цвету
+    ImageSearch, FoundX, FoundY, %SearchX1%, %SearchY1%, %SearchX2%, %SearchY2%, *%ImageVariance% %TemplatePath%
 
     if (ErrorLevel = 0) {
-        ; Клевер найден! Двигаемся к нему
-        ToolTip, Клевер найден: %FoundX%`,%FoundY% — двигаюсь...
+        ToolTip, [Клевер] Найден: %FoundX%`,%FoundY% — иду...
         Gosub, MoveToClover
     } else {
-        ToolTip, Ищу клевер...
+        ToolTip, [Клевер] Ищу...`nОбласть: (%SearchX1%`,%SearchY1%) → (%SearchX2%`,%SearchY2%)
     }
 return
 
 ; ============================================================
-;  Движение к клеверу
-;  Логика: сравниваем позицию клевера с центром экрана
-;  и нажимаем нужные клавиши
+;  Движение к клеверу через ControlSend (работает в фоне)
 ; ============================================================
 MoveToClover:
+    ; Центр игрового экрана
     CenterX := A_ScreenWidth  / 2
     CenterY := A_ScreenHeight / 2
-
-    DeadZone := 80   ; пикселей — зона "уже рядом"
-    MoveTime := 150  ; мс одного шага движения
 
     DX := FoundX - CenterX
     DY := FoundY - CenterY
 
-    ; Если клевер далеко по X или Y — делаем шаг
     if (Abs(DX) > DeadZone or Abs(DY) > DeadZone) {
 
         ; Горизонталь
         if (DX > DeadZone) {
-            Send {d down}
+            ControlSend,, {d down}, %RobloxTitle%
             Sleep %MoveTime%
-            Send {d up}
+            ControlSend,, {d up}, %RobloxTitle%
         } else if (DX < -DeadZone) {
-            Send {a down}
+            ControlSend,, {a down}, %RobloxTitle%
             Sleep %MoveTime%
-            Send {a up}
+            ControlSend,, {a up}, %RobloxTitle%
         }
 
-        ; Вертикаль (в Roblox верх экрана = вперёд)
+        ; Вертикаль
         if (DY < -DeadZone) {
-            Send {w down}
+            ControlSend,, {w down}, %RobloxTitle%
             Sleep %MoveTime%
-            Send {w up}
+            ControlSend,, {w up}, %RobloxTitle%
         } else if (DY > DeadZone) {
-            Send {s down}
+            ControlSend,, {s down}, %RobloxTitle%
             Sleep %MoveTime%
-            Send {s up}
+            ControlSend,, {s up}, %RobloxTitle%
         }
 
     } else {
-        ; Клевер в центре — подбираем (нажимаем E или F, зависит от игры)
-        Send {e}
-        Sleep 200
-        ToolTip, Клевер подобран!
-        Sleep 500
+        ; Клевер в центре — подбираем
+        ControlSend,, {%PickupKey%}, %RobloxTitle%
+        ToolTip, [Клевер] Подобран!
+        Sleep 800
     }
 return
+
+; ============================================================
+;  Gdip — встроенная мини-библиотека для скриншота шаблона
+;  (нужна только для F4, ImageSearch работает без неё)
+; ============================================================
+Gdip_Startup() {
+    if !DllCall("GetModuleHandle", "str", "gdiplus", "ptr")
+        DllCall("LoadLibrary", "str", "gdiplus")
+    si := Buffer(24, 0), NumPut("uint", 1, si)
+    DllCall("gdiplus\GdiplusStartup", "ptr*", &pToken:=0, "ptr", si, "ptr", 0)
+    return pToken
+}
+
+Gdip_Shutdown(pToken) {
+    DllCall("gdiplus\GdiplusShutdown", "ptr", pToken)
+}
+
+Gdip_BitmapFromScreen(Rect) {
+    parts := StrSplit(Rect, "|")
+    x := parts[1], y := parts[2], w := parts[3], h := parts[4]
+    hDC := DllCall("GetDC", "ptr", 0, "ptr")
+    hMDC := DllCall("CreateCompatibleDC", "ptr", hDC, "ptr")
+    hBM := DllCall("CreateCompatibleBitmap", "ptr", hDC, "int", w, "int", h, "ptr")
+    DllCall("SelectObject", "ptr", hMDC, "ptr", hBM)
+    DllCall("BitBlt", "ptr", hMDC, "int", 0, "int", 0, "int", w, "int", h, "ptr", hDC, "int", x, "int", y, "uint", 0x00CC0020)
+    DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "ptr", hBM, "ptr", 0, "ptr*", &pBitmap:=0)
+    DllCall("DeleteObject", "ptr", hBM)
+    DllCall("DeleteDC", "ptr", hMDC)
+    DllCall("ReleaseDC", "ptr", 0, "ptr", hDC)
+    return pBitmap
+}
+
+Gdip_SaveBitmapToFile(pBitmap, file) {
+    ext := RegExReplace(file, ".*\.")
+    if (ext = "png")
+        clsid := "{557CF406-1A04-11D3-9A73-0000F81EF32E}"
+    pCodec := Buffer(16)
+    DllCall("ole32\CLSIDFromString", "wstr", clsid, "ptr", pCodec)
+    DllCall("gdiplus\GdipSaveImageToFile", "ptr", pBitmap, "wstr", file, "ptr", pCodec, "ptr", 0)
+}
+
+Gdip_DisposeImage(pBitmap) {
+    DllCall("gdiplus\GdipDisposeImage", "ptr", pBitmap)
+}
